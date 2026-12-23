@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Schema checks for the self-update model. Needs: jq. Reads JSON on stdin.
 #
-#   validate getter NAME < output     the output of pkgs/NAME/get-version
-#   validate version NAME < file      the contents of pkgs/NAME/version.json
+#   validate getter NAME < output     the output of pkgs/by-name/XX/NAME/get-version
+#   validate version NAME < file      the contents of pkgs/by-name/XX/NAME/version.json
 #
 # Exit 0 and no output when valid; exit 1 and the reasons on stderr otherwise.
 #

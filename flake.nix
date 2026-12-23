@@ -2,22 +2,29 @@
   description = "jeirslab's own Nix packages: newer than nixpkgs where it matters";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  # Only the T3 Code module test uses this: it needs T3 Code 0.1.12 or newer.
+  inputs.nixpkgs-small.url = "github:NixOS/nixpkgs/nixos-unstable-small";
 
-  outputs = { self, nixpkgs }:
+  outputs = { self, nixpkgs, nixpkgs-small }:
     let
       lib = nixpkgs.lib;
       systems = [ "x86_64-linux" "aarch64-linux" ];
       forAllSystems = f: lib.genAttrs systems (system: f system);
 
-      # One list: every package here is pkgs/<name>/default.nix (callPackage-style,
-      # taking the nixpkgs package of the same name when it overrides one).
+      # Laid out like nixpkgs: every pkgs/by-name/<shard>/<name>/package.nix is a package
+      # (callPackage-style, taking the nixpkgs package of the same name when it overrides one).
       # A package that declares passthru.selfUpdate (see README.md) is kept current
       # by scripts/update, which finds it through the selfUpdate output below.
-      names = [ "tailscale" ];
+      byName = ./pkgs/by-name;
+      dirs = d: lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir d));
+      packageDirs = lib.listToAttrs (lib.concatMap
+        (shard: map (name: lib.nameValuePair name (byName + "/${shard}/${name}")) (dirs (byName + "/${shard}")))
+        (dirs byName));
+      names = lib.attrNames packageDirs;
 
       overlay = final: prev:
         lib.genAttrs names (name:
-          final.callPackage ./pkgs/${name} (
+          final.callPackage (packageDirs.${name} + "/package.nix") (
             lib.optionalAttrs (prev ? ${name}) { ${name} = prev.${name}; }
           ));
 
@@ -28,6 +35,15 @@
     in
     {
       overlays.default = overlay;
+
+      # Same paths as in nixpkgs. disabledModules keeps the build working once nixpkgs ships its own.
+      nixosModules.t3code = {
+        imports = [
+          ./nixos/modules/programs/t3code.nix
+          ./nixos/modules/services/web-apps/t3code.nix
+        ];
+        disabledModules = [ "programs/t3code.nix" "services/web-apps/t3code.nix" ];
+      };
 
       packages = forAllSystems (system:
         let pkgs = pkgsFor system; in
@@ -55,8 +71,8 @@
           # Files that belong to the model but sit in a package that does not declare it.
           undeclared = lib.filter
             (name: !(selfUpdating ? ${name})
-              && (builtins.pathExists ./pkgs/${name}/get-version
-                  || builtins.pathExists ./pkgs/${name}/version.json))
+              && (builtins.pathExists (packageDirs.${name} + "/get-version")
+                  || builtins.pathExists (packageDirs.${name} + "/version.json")))
             names;
           model = pkgs.writeText "self-update-model.json" (builtins.toJSON {
             packages = lib.mapAttrs
@@ -78,6 +94,11 @@
             test -x ${pkgs.tailscale}/bin/tailscaled
             touch $out
           '';
+
+          programs-t3code = import ./nixos/tests/programs-t3code.nix {
+            pkgs = nixpkgs-small.legacyPackages.${system};
+            module = self.nixosModules.t3code;
+          };
 
           # The self-update model: schema and consistency, no network.
           self-update-model = pkgs.runCommand "check-self-update-model"

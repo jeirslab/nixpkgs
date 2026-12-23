@@ -6,7 +6,7 @@
 #
 # For each package that declares passthru.selfUpdate (flake output selfUpdate):
 #   1. run its get-version, validate the output (scripts/validate getter)
-#   2. compare with pkgs/<name>/version.json (also with the version of the built package)
+#   2. compare with pkgs/by-name/<xx>/<name>/version.json (also with the version of the built package)
 #   3. if different: write the new version, recompute every hash listed in
 #      selfUpdate.hashes (src by prefetch from the getter's url, the rest from the
 #      fake-hash build's "got:" line), build the package, build checks.<system>.<name>
